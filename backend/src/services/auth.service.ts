@@ -11,6 +11,14 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+/**
+ * Hash señuelo (coste 12) para equiparar el tiempo de respuesta cuando el usuario
+ * no existe: se ejecuta siempre un `bcrypt.compare`, así un atacante no distingue
+ * "usuario inexistente" de "contraseña incorrecta" por timing. No corresponde a
+ * ninguna contraseña real.
+ */
+const DUMMY_PASSWORD_HASH = '$2b$12$upRr6PvzmFK7ktkFmQZuyeiGvXrJv0cc3mblpsQQ179EY5IUXdztO';
+
 function getEnv() {
   return loadEnv();
 }
@@ -27,15 +35,23 @@ export const authService = {
       include: { productor: { select: { slug: true } } },
     });
 
-    if (!user) {
+    // Se compara SIEMPRE (incluso sin usuario, contra un hash señuelo) para no
+    // revelar por timing si la cuenta existe. El estado de la cuenta no se evalúa
+    // hasta demostrar credenciales válidas (anti-enumeración).
+    const passwordOk = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+    if (!user || !passwordOk) {
       throw new AppError(401, 'Credenciales inválidas');
+    }
+
+    // Credenciales válidas: recién ahora se informa el estado de la cuenta.
+    if (user.estadoRegistro === 'PENDIENTE') {
+      throw new AppError(403, 'Tu registro está pendiente de aprobación.');
+    }
+    if (user.estadoRegistro === 'RECHAZADO') {
+      throw new AppError(403, 'Tu solicitud de registro fue rechazada.');
     }
     if (!user.activo) {
       throw new AppError(403, 'Cuenta desactivada');
-    }
-    const passwordOk = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordOk) {
-      throw new AppError(401, 'Credenciales inválidas');
     }
 
     await prisma.usuario.update({
@@ -116,6 +132,7 @@ export const authService = {
             usuario: true,
             rol: true,
             activo: true,
+            estadoRegistro: true,
             tokenVersion: true,
             productor: { select: { slug: true } },
           },
@@ -135,7 +152,7 @@ export const authService = {
     if (session.usuarioId !== Number(payload.sub)) {
       throw new AppError(401, 'Refresh token inválido');
     }
-    if (!session.usuario.activo) {
+    if (!session.usuario.activo || session.usuario.estadoRegistro !== 'APROBADO') {
       await prisma.sesionToken.deleteMany({ where: { usuarioId: session.usuarioId } });
       throw new AppError(401, 'Cuenta desactivada');
     }

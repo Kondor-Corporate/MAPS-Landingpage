@@ -2,6 +2,8 @@ import type { RequestHandler } from 'express';
 
 import { AppError } from '../lib/errors.js';
 
+import type { EstadoRegistro } from '@prisma/client';
+
 import {
 
   producersService,
@@ -109,50 +111,6 @@ export const producersController = {
       res.json({
 
         data: toAdminProducerDto(row),
-
-        message: 'OK',
-
-        error: null,
-
-      });
-
-    } catch (err) {
-
-      next(err);
-
-    }
-
-  }) satisfies RequestHandler,
-
-
-
-  create: (async (req, res, next) => {
-
-    try {
-
-      const body = req.body as UpdateAdminProducerInput & {
-
-        nombre: string;
-
-        apellido: string;
-
-        email: string;
-
-        password: string;
-
-        telefono?: string;
-
-        activo?: boolean;
-
-      };
-
-      const creadoPorId = getUserId(req);
-
-      const created = await producersService.create(body, { creadoPorId });
-
-      res.status(201).json({
-
-        data: toAdminProducerDto(created),
 
         message: 'OK',
 
@@ -478,6 +436,49 @@ export const producersController = {
 
     }
 
+  }) satisfies RequestHandler,
+
+  listSolicitudes: (async (req, res, next) => {
+    try {
+      const query = req.query as unknown as { estado?: EstadoRegistro; search?: string };
+      const rows = await producersService.listSolicitudes(query);
+      res.json({ data: rows.map(toAdminProducerDto), message: 'OK', error: null });
+    } catch (err) {
+      next(err);
+    }
+  }) satisfies RequestHandler,
+
+  approveSolicitud: (async (req, res, next) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      const adminId = getUserId(req);
+      const row = await producersService.approveSolicitud(id, adminId);
+      res.json({ data: toAdminProducerDto(row), message: 'Solicitud aprobada', error: null });
+    } catch (err) {
+      next(err);
+    }
+  }) satisfies RequestHandler,
+
+  rejectSolicitud: (async (req, res, next) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      const adminId = getUserId(req);
+      const { motivo } = req.body as { motivo: string };
+      const row = await producersService.rejectSolicitud(id, adminId, motivo);
+      res.json({ data: toAdminProducerDto(row), message: 'Solicitud rechazada', error: null });
+    } catch (err) {
+      next(err);
+    }
+  }) satisfies RequestHandler,
+
+  deleteSolicitud: (async (req, res, next) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      await producersService.deleteSolicitudRechazada(id);
+      res.json({ data: null, message: 'Solicitud eliminada', error: null });
+    } catch (err) {
+      next(err);
+    }
   }) satisfies RequestHandler,
 
 };

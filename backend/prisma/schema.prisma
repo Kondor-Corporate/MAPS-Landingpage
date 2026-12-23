@@ -18,12 +18,28 @@ model Usuario {
   updatedAt    DateTime      @updatedAt
   lastLoginAt  DateTime?     @map("last_login_at")
   tokenVersion Int           @default(0) @map("token_version")
+  // Estado del alta: revisada y aprobada por un admin. Distinto de `activo`
+  // (habilitación operativa) y de `Productor.verificado` (distintivo profesional).
+  // Default APROBADO: las altas administrativas y las cuentas existentes quedan
+  // aprobadas; solo el autorregistro público escribe PENDIENTE explícitamente.
+  estadoRegistro EstadoRegistro @default(APROBADO) @map("estado_registro")
+  // Auditoría de la decisión administrativa (aprobación o rechazo).
+  motivoRechazo  String?        @map("motivo_rechazo")
+  revisadoPorId  Int?           @map("revisado_por_id")
+  revisadoEn     DateTime?      @map("revisado_en")
+  // Consentimiento de privacidad registrado durante el autorregistro.
+  consentedAt    DateTime?      @map("consented_at")
+  privacyVersion String?        @map("privacy_version")
   noticias     Noticia[]
   productor    Productor?
   recursos     Recurso[]
   creadoPor    Usuario?      @relation("CreadoPor", fields: [creadoPorId], references: [id])
   creadados    Usuario[]     @relation("CreadoPor")
+  revisadoPor  Usuario?      @relation("RevisadoPor", fields: [revisadoPorId], references: [id])
+  revisados    Usuario[]     @relation("RevisadoPor")
   sesiones     SesionToken[]
+
+  @@index([rol, estadoRegistro])
 }
 
 model SesionToken {
@@ -198,6 +214,12 @@ enum Rol {
   SUPERADMIN
   ADMIN
   PRODUCTOR
+}
+
+enum EstadoRegistro {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
 }
 
 enum Visibilidad {

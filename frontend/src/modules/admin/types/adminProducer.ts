@@ -1,6 +1,8 @@
 /**
  * Contrato API admin `/producers` (MAPS-009 + MAPS-013 Fase 2).
  */
+export type EstadoRegistro = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+
 export type AdminProducerUsuario = {
   id: number;
   usuario: string;
@@ -9,6 +11,10 @@ export type AdminProducerUsuario = {
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
+  estadoRegistro: EstadoRegistro;
+  revisadoEn: string | null;
+  revisadoPorId: number | null;
+  motivoRechazo: string | null;
 };
 
 export type AdminProducerRedSocial = {
@@ -65,19 +71,6 @@ export type ProducerProfileAdminFields = {
   anosExperiencia?: number;
   clientesActivos?: number;
 };
-
-export type CreateProducerPayload = {
-  nombre: string;
-  apellido: string;
-  email: string;
-  password: string;
-  telefono?: string;
-  ciudad?: string;
-  direccion?: string;
-  latitud?: number;
-  longitud?: number;
-  activo?: boolean;
-} & ProducerProfileAdminFields;
 
 export type ResetProducerPasswordPayload = {
   newPassword: string;

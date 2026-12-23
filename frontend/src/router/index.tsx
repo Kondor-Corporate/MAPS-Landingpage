@@ -13,6 +13,12 @@ const LoginPage = lazy(() =>
   })),
 );
 
+const RegisterPage = lazy(() =>
+  import('@/modules/auth/pages/RegisterPage').then((module) => ({
+    default: module.RegisterPage,
+  })),
+);
+
 const NewsListPage = lazy(() =>
   import('@/modules/public-web/pages/NewsListPage').then((module) => ({
     default: module.NewsListPage,
@@ -61,9 +67,9 @@ const InactiveProducersPage = lazy(() =>
   })),
 );
 
-const PostulacionesPage = lazy(() =>
-  import('@/modules/admin/pages/PostulacionesPage').then((module) => ({
-    default: module.PostulacionesPage,
+const SolicitudesPage = lazy(() =>
+  import('@/modules/admin/pages/SolicitudesPage').then((module) => ({
+    default: module.SolicitudesPage,
   })),
 );
 
@@ -261,10 +267,10 @@ const adminBranch = {
               ),
             },
             {
-              path: 'postulaciones',
+              path: 'solicitudes',
               element: (
                 <LazyRoute>
-                  <PostulacionesPage />
+                  <SolicitudesPage />
                 </LazyRoute>
               ),
             },
@@ -310,6 +316,20 @@ export const appRouter = createBrowserRouter([
         element: (
           <LazyRoute>
             <LoginPage />
+          </LazyRoute>
+        ),
+      },
+    ],
+  },
+  {
+    path: '/registro',
+    element: <PublicRoutes />,
+    children: [
+      {
+        index: true,
+        element: (
+          <LazyRoute>
+            <RegisterPage />
           </LazyRoute>
         ),
       },

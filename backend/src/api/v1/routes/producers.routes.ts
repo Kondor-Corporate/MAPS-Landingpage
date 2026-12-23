@@ -34,11 +34,13 @@ import {
 
 import {
 
-  createProducerSchema,
-
   listProducersQuerySchema,
 
+  listSolicitudesQuerySchema,
+
   producerIdParamSchema,
+
+  rejectSolicitudSchema,
 
   resetProducerPasswordSchema,
 
@@ -192,6 +194,22 @@ producersRouter.get('/map', producersMapLimiter, producersController.listForMap)
 
 
 
+// Solicitudes de registro (autorregistro). Antes de `/:id` para que no lo capture.
+
+producersRouter.get(
+
+  '/solicitudes',
+
+  ...adminOnly,
+
+  validate({ query: listSolicitudesQuerySchema }),
+
+  producersController.listSolicitudes,
+
+);
+
+
+
 producersRouter.get(
 
   '/',
@@ -250,13 +268,41 @@ producersRouter.get(
 
 producersRouter.post(
 
-  '/',
+  '/:id/aprobar',
 
   ...adminOnly,
 
-  validate({ body: createProducerSchema }),
+  validate({ params: producerIdParamSchema }),
 
-  producersController.create,
+  producersController.approveSolicitud,
+
+);
+
+
+
+producersRouter.post(
+
+  '/:id/rechazar',
+
+  ...adminOnly,
+
+  validate({ params: producerIdParamSchema, body: rejectSolicitudSchema }),
+
+  producersController.rejectSolicitud,
+
+);
+
+
+
+producersRouter.delete(
+
+  '/:id/solicitud',
+
+  ...adminOnly,
+
+  validate({ params: producerIdParamSchema }),
+
+  producersController.deleteSolicitud,
 
 );
 

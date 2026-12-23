@@ -36,7 +36,6 @@ export function ProducersDashboard({ scope }: Props) {
     loading,
     error,
     refetch,
-    create,
     update,
     uploadCertificacion,
     deleteCertificacion,
@@ -54,7 +53,6 @@ export function ProducersDashboard({ scope }: Props) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [viewing, setViewing] = useState<Producer | null>(null);
   const [editing, setEditing] = useState<Producer | null>(null);
-  const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<Producer | null>(null);
   const [resettingPassword, setResettingPassword] = useState<Producer | null>(null);
 
@@ -81,16 +79,9 @@ export function ProducersDashboard({ scope }: Props) {
 
   const totalProductores = producers.length;
 
-  function handleNew() {
-    setFormError(null);
-    setEditing(null);
-    setCreating(true);
-  }
-
   function handleEdit(p: Producer) {
     setFormError(null);
     setViewing(null);
-    setCreating(false);
     setEditing(p);
   }
 
@@ -141,24 +132,6 @@ export function ProducersDashboard({ scope }: Props) {
     }
   }
 
-  async function handleCreate(input: ProducerFormSubmit) {
-    setFormSubmitting(true);
-    setFormError(null);
-    try {
-      await create({
-        ...input,
-        activo: true,
-      });
-      showSuccess('Productor creado');
-      setCreating(false);
-      setPage(1);
-    } catch (err) {
-      setFormError(getApiErrorMessage(err));
-    } finally {
-      setFormSubmitting(false);
-    }
-  }
-
   async function handleUpdate(input: ProducerFormSubmit) {
     if (!editing) return;
     setFormSubmitting(true);
@@ -197,9 +170,7 @@ export function ProducersDashboard({ scope }: Props) {
           setPage(1);
         }}
         onFilterClick={() => setFilterOpen(true)}
-        onNewClick={handleNew}
         filterBadge={activeCount}
-        newButtonHint={scope === 'inactive' ? 'Crear nuevo productor (quedará Activo)' : undefined}
       />
 
       {loading ? (
@@ -214,7 +185,7 @@ export function ProducersDashboard({ scope }: Props) {
               ? 'No encontramos productores con los filtros aplicados.'
               : scope === 'inactive'
                 ? 'Todavía no hay productores desactivados.'
-                : 'Todavía no hay productores activos. Podés crear el primero desde “Nuevo productor”.'
+                : 'Todavía no hay productores activos. Los nuevos productores ingresan por el autorregistro y se aprueban desde “Solicitudes de registro”.'
           }
           onView={(p) => setViewing(p)}
           onEdit={handleEdit}
@@ -250,17 +221,6 @@ export function ProducersDashboard({ scope }: Props) {
           setPage(1);
         }}
         hideEstado
-      />
-
-      <ProducerFormModal
-        isOpen={creating}
-        mode="create"
-        submitError={formError}
-        submitting={formSubmitting}
-        onClose={() => {
-          if (!formSubmitting) setCreating(false);
-        }}
-        onSubmit={handleCreate}
       />
 
       <ProducerFormModal

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useLogout } from '@/modules/auth/hooks/useLogout';
+import { useSolicitudesPendingCount } from '@/modules/admin/hooks/useSolicitudesPendingCount';
 import { getSidebarItems, type SidebarItem } from '@/shared/constants/sidebarItems';
 import { getInitials } from '@/shared/utils/initials';
 import { useAuthStore, type AuthUser, type Rol } from '@/store/authStore';
@@ -63,7 +64,19 @@ const LogoutIcon = () => (
   </svg>
 );
 
-export function SidebarLink({ item }: { item: SidebarItem }) {
+function CountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-maps-brand px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+      aria-label={`${count} pendientes`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+export function SidebarLink({ item, badge = 0 }: { item: SidebarItem; badge?: number }) {
   const Icon = item.icon;
 
   if (item.disabled) {
@@ -108,6 +121,7 @@ export function SidebarLink({ item }: { item: SidebarItem }) {
     >
       <Icon className="shrink-0" />
       <span>{item.label}</span>
+      {item.badgeKey ? <CountBadge count={badge} /> : null}
     </NavLink>
   );
 }
@@ -125,6 +139,10 @@ export function AppSidebarPanel({ user, headerTrailing }: AppSidebarPanelProps) 
   const logout = useLogout();
   const items = getSidebarItems(user.rol);
   const roleLabel = ROLE_LABEL[user.rol];
+  const solicitudesPendientes = useSolicitudesPendingCount();
+
+  const badgeFor = (item: SidebarItem): number =>
+    item.badgeKey === 'solicitudesPendientes' ? solicitudesPendientes : 0;
 
   return (
     <>
@@ -145,7 +163,7 @@ export function AppSidebarPanel({ user, headerTrailing }: AppSidebarPanelProps) 
 
       <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
         {items.map((item) => (
-          <SidebarLink key={`${item.label}-${item.to}`} item={item} />
+          <SidebarLink key={`${item.label}-${item.to}`} item={item} badge={badgeFor(item)} />
         ))}
       </nav>
 
