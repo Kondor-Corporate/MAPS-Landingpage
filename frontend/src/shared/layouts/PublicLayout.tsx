@@ -295,7 +295,14 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             <p>© 2026 MAPS Asesores. Todos los derechos reservados.</p>
             <p className="flex items-center gap-2">
               Desarrollado por
-              <img src="/kondor.webp" alt="Kondor" className="h-6 w-auto object-contain" />
+              <a
+                href="https://kondorcorporate.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex rounded transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maps-brand/50 focus-visible:ring-offset-2"
+              >
+                <img src="/kondor.webp" alt="Kondor" className="h-6 w-auto object-contain" />
+              </a>
             </p>
           </div>
         </div>

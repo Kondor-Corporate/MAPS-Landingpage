@@ -6,8 +6,8 @@ import { authorize } from '../src/middlewares/authorize.js';
 import { validate } from '../src/middlewares/validate.js';
 import { AppError } from '../src/lib/errors.js';
 import {
-  createProducerSchema,
   producerIdParamSchema,
+  updateProducerSchema,
 } from '../src/validations/producer.schema.js';
 
 function repeated<T>(count: number, value: T): T[] {
@@ -85,7 +85,7 @@ describe('validate', () => {
   });
 
   it('body inválido → 422', () => {
-    const mw = validate({ body: createProducerSchema });
+    const mw = validate({ body: updateProducerSchema });
     const req = { body: { nombre: '' } } as Request;
     const res = mockRes();
     const next = vi.fn();
@@ -100,14 +100,11 @@ describe('validate', () => {
   });
 
   it('body válido → next() y asigna body parseado', () => {
-    const mw = validate({ body: createProducerSchema });
+    const mw = validate({ body: updateProducerSchema });
     const req = {
       body: {
         nombre: '  Ana ',
         apellido: ' Gómez ',
-        email: ' ANA@EXAMPLE.COM ',
-        password: 'Temporal123',
-        ciudad: ' Calle 7 776, La Plata ',
       },
     } as Request;
     const res = mockRes();
@@ -120,9 +117,6 @@ describe('validate', () => {
     expect(req.body).toEqual({
       nombre: 'Ana',
       apellido: 'Gómez',
-      email: 'ANA@EXAMPLE.COM',
-      password: 'Temporal123',
-      ciudad: 'Calle 7 776, La Plata',
     });
   });
 

@@ -8,17 +8,6 @@ import { getWhatsappLink, MAPS_WHATSAPP_NUMBER } from '@/shared/lib/producerCont
 import type { Rol } from '@/store/authStore';
 import { useAuthStore } from '@/store/authStore';
 
-const ACCESS_REQUEST_MESSAGE = `Hola, quiero solicitar acceso al Portal de MAPS Asesores.
-
-Por favor, completo mis datos para gestionar la solicitud:
-
-Nombre:
-Apellido:
-Teléfono:
-Correo electrónico:
-
-Quedo a la espera de indicaciones para continuar con el alta y conocer el funcionamiento del portal.`;
-
 const PASSWORD_RESET_MESSAGE = `Hola, necesito solicitar una nueva contraseña para acceder al Portal de MAPS Asesores.
 
 Mis datos son:
@@ -261,31 +250,20 @@ export function LoginPage() {
             </div>
           </div>
 
-          {MAPS_WHATSAPP_NUMBER ? (
-            <a
-              href={getWhatsappLink(MAPS_WHATSAPP_NUMBER, ACCESS_REQUEST_MESSAGE)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-[3.75rem] w-full items-center justify-center rounded-lg border-2 border-maps-brand bg-white font-semibold text-maps-brand transition hover:bg-maps-brand hover:text-white focus:outline-none focus:ring-2 focus:ring-maps-brand/40 focus:ring-offset-2"
-            >
-              Solicitar acceso por WhatsApp
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              title="La solicitud de acceso todavía no está disponible."
-              className="h-[3.75rem] w-full cursor-not-allowed rounded-lg border-2 border-maps-border bg-maps-surface font-semibold text-maps-muted"
-            >
-              Solicitud de acceso no disponible
-            </button>
-          )}
+          <Link
+            to="/registro"
+            className="flex h-[3.75rem] w-full items-center justify-center rounded-lg border-2 border-maps-brand bg-white font-semibold text-maps-brand transition hover:bg-maps-brand hover:text-white focus:outline-none focus:ring-2 focus:ring-maps-brand/40 focus:ring-offset-2"
+          >
+            Registrate como productor
+          </Link>
         </form>
 
         <p className="text-center text-sm text-maps-muted">
-          {MAPS_WHATSAPP_NUMBER
-            ? 'Solicitá tu acceso y nuestro equipo se pondrá en contacto con vos.'
-            : 'El canal de soporte todavía no está disponible.'}
+          ¿Todavía no tenés una cuenta?{' '}
+          <Link to="/registro" className="font-medium text-maps-brand transition hover:text-maps-brand-hover">
+            Registrate
+          </Link>
+          .
         </p>
       </div>
     </AuthLayout>

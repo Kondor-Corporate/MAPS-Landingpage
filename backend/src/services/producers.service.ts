@@ -1,4 +1,4 @@
-import { Prisma, type Usuario } from '@prisma/client';
+import { Prisma, type EstadoRegistro, type Usuario } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { AppError } from '../lib/errors.js';
@@ -14,7 +14,6 @@ import {
   buildProductorUpdateFromAdmin,
   buildProductorUpdateFromMyProfile,
   parseEspecialidadesJson,
-  serializeEspecialidades,
   toAdminProducerDto,
   toMapProducerDto,
   toProducerProfileDto,
@@ -26,6 +25,8 @@ import {
   type UpdateMyProfileInput,
 } from '../lib/producerProfileMapper.js';
 import { prisma } from '../lib/prisma.js';
+import { REGISTRO_PRIVACY_VERSION } from '../constants/registroPrivacy.js';
+import type { CreateRegistroInput } from '../validations/registro.schema.js';
 import { getStorageAdapter } from '../lib/storage/index.js';
 import {
   cleanupBestEffort,
@@ -44,10 +45,24 @@ const usuarioListSelect = {
   createdAt: true,
   updatedAt: true,
   lastLoginAt: true,
+  estadoRegistro: true,
+  revisadoEn: true,
+  revisadoPorId: true,
+  motivoRechazo: true,
 } satisfies Record<
   keyof Pick<
     Usuario,
-    'id' | 'usuario' | 'activo' | 'rol' | 'createdAt' | 'updatedAt' | 'lastLoginAt'
+    | 'id'
+    | 'usuario'
+    | 'activo'
+    | 'rol'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'lastLoginAt'
+    | 'estadoRegistro'
+    | 'revisadoEn'
+    | 'revisadoPorId'
+    | 'motivoRechazo'
   >,
   true
 >;
@@ -125,8 +140,10 @@ async function findProductorByUsuarioId(
 async function findProductorBySlugActive(
   slug: string,
 ): Promise<ProductorWithRelations | null> {
+  // Público: sólo productores APROBADOS y activos. El estado de registro se exige
+  // explícitamente (no se confía en el invariante activo⟹aprobado).
   return prisma.productor.findFirst({
-    where: { slug, usuario: { activo: true } },
+    where: { slug, usuario: { activo: true, estadoRegistro: 'APROBADO' } },
     include: productorProfileInclude,
   });
 }
@@ -338,9 +355,54 @@ async function assertEspecialidadesPermitidas(
 }
 
 export const producersService = {
+  /**
+   * Listado administrativo de productores. Acotado a cuentas APROBADAS: las
+   * solicitudes PENDIENTES/RECHAZADAS no son "productores" de la plataforma y se
+   * gestionan en `listSolicitudes`. Así el alta por autorregistro no contamina la
+   * gestión habitual de productores.
+   */
   async list(query: ListProducersQuery): Promise<AdminProducerRow[]> {
-    const where: Prisma.ProductorWhereInput =
-      query.activo === undefined ? {} : { usuario: { activo: query.activo } };
+    const where: Prisma.ProductorWhereInput = {
+      usuario: {
+        estadoRegistro: 'APROBADO',
+        ...(query.activo === undefined ? {} : { activo: query.activo }),
+      },
+    };
+
+    return prisma.productor.findMany({
+      where,
+      include: adminProducerInclude,
+      orderBy: { id: 'desc' },
+    });
+  },
+
+  /**
+   * Listado de solicitudes de registro (autorregistro). Filtra por estado y permite
+   * buscar por nombre, apellido, DNI, email o matrícula. Devuelve el DTO admin, que
+   * incluye los datos personales/profesionales necesarios para revisar (DNI, email),
+   * sin exponer el hash de contraseña.
+   */
+  async listSolicitudes(query: {
+    estado?: EstadoRegistro;
+    search?: string;
+  }): Promise<AdminProducerRow[]> {
+    const usuarioWhere: Prisma.UsuarioWhereInput = {
+      rol: 'PRODUCTOR',
+      ...(query.estado ? { estadoRegistro: query.estado } : {}),
+    };
+
+    const where: Prisma.ProductorWhereInput = { usuario: usuarioWhere };
+
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { nombre: { contains: search, mode: 'insensitive' } },
+        { apellido: { contains: search, mode: 'insensitive' } },
+        { dni: { contains: search } },
+        { matricula: { contains: search, mode: 'insensitive' } },
+        { usuario: { is: { usuario: { contains: search.toLowerCase() } } } },
+      ];
+    }
 
     return prisma.productor.findMany({
       where,
@@ -356,93 +418,85 @@ export const producersService = {
     });
   },
 
-  async create(
-    input: UpdateAdminProducerInput & {
-      nombre: string;
-      apellido: string;
-      email: string;
-      password: string;
-      telefono?: string;
-      activo?: boolean;
-    },
-    options?: { creadoPorId?: number },
-  ): Promise<AdminProducerRow> {
-    await assertEspecialidadesPermitidas(input.especialidades);
+  /**
+   * Autorregistro público (POST /auth/register). Crea `Usuario` (rol PRODUCTOR,
+   * `activo:false`, `estadoRegistro:PENDIENTE`) + `Productor` transaccionalmente.
+   * El rol, el estado y la habilitación los fija el servidor; nunca el cliente.
+   * No inicia sesión ni emite tokens. Reutiliza la geocodificación de dirección y
+   * la generación de slug del alta administrativa.
+   *
+   * Anti-enumeración: honeypot y colisión de unicidad (email/DNI/matrícula) se
+   * descartan en silencio devolviendo `persisted:false` — el controlador responde
+   * siempre la misma confirmación genérica.
+   */
+  async register(input: CreateRegistroInput): Promise<{ persisted: boolean }> {
+    // Honeypot: campo señuelo oculto. Si llega con valor es automatización simple;
+    // se acepta en silencio (misma respuesta) pero no se persiste. Se descarta antes
+    // de geocodificar para no abusar del servicio externo con tráfico de bots.
+    if (typeof input.website === 'string' && input.website.trim() !== '') {
+      return { persisted: false };
+    }
 
     const emailNorm = input.email.trim().toLowerCase();
-    const existing = await prisma.usuario.findUnique({
-      where: { usuario: emailNorm },
-      select: { id: true },
+    const matricula = input.matricula.trim();
+
+    // Geocodifica la dirección (reutiliza el flujo del alta admin). `localidad`
+    // se conserva como `ciudad`; las coordenadas salen de `direccion`. Un texto
+    // no ubicable lanza 400 — es un error de datos legítimo, no enumeración.
+    const location = await resolveFinalLocation({
+      ciudad: input.localidad,
+      direccion: input.direccion,
     });
-    if (existing) {
-      throw new AppError(409, 'El email ya está registrado');
+    const direccion = location.direccion?.trim();
+    if (!direccion || location.latitud === undefined || location.longitud === undefined) {
+      throw new AppError(
+        400,
+        'No se pudo ubicar la dirección. Verificá el texto e intentá de nuevo.',
+      );
     }
 
     const passwordHash = await bcrypt.hash(input.password, 12);
     const slugBase = slugifyBase(input.nombre.trim(), input.apellido.trim());
     const slug = await ensureUniqueSlug(slugBase);
-    const activo = input.activo ?? true;
-
-    const location = await resolveFinalLocation(input);
-    const direccion = location.direccion?.trim();
-    if (!direccion) {
-      throw new AppError(400, 'La dirección es requerida');
-    }
 
     try {
-      const created = await prisma.$transaction(async (tx) => {
+      await prisma.$transaction(async (tx) => {
         const usuario = await tx.usuario.create({
           data: {
             usuario: emailNorm,
             passwordHash,
             rol: 'PRODUCTOR',
-            activo,
-            ...(options?.creadoPorId !== undefined ? { creadoPorId: options.creadoPorId } : {}),
+            activo: false,
+            estadoRegistro: 'PENDIENTE',
+            consentedAt: new Date(),
+            privacyVersion: REGISTRO_PRIVACY_VERSION,
           },
         });
 
-        const productor = await tx.productor.create({
+        await tx.productor.create({
           data: {
             usuarioId: usuario.id,
             slug,
             nombre: input.nombre.trim(),
             apellido: input.apellido.trim(),
-            telefono: input.telefono?.trim() || null,
-            bio: input.bio?.trim() || null,
+            dni: input.dni,
+            matricula,
+            telefono: input.telefono.trim(),
             ciudad: location.ciudad || direccion,
             direccion,
-            whatsapp: input.whatsapp?.trim() || null,
-            foto: input.foto?.trim() || null,
-            idiomas: input.idiomas ?? undefined,
             latitud: location.latitud,
             longitud: location.longitud,
-            matricula: input.matricula?.trim() || null,
-            verificado: input.verificado ?? false,
-            anosExperiencia: input.anosExperiencia,
-            clientesActivos: input.clientesActivos,
-            tituloProfesional: input.tituloProfesional?.trim() || null,
-            especialidades:
-              input.especialidades !== undefined
-                ? serializeEspecialidades(input.especialidades)
-                : undefined,
+            verificado: false,
           },
         });
-
-        await syncRedesSociales(tx, productor.id, input.redesSociales);
-
-        return tx.productor.findUniqueOrThrow({
-          where: { id: productor.id },
-          include: adminProducerInclude,
-        });
       });
-      return created;
+      return { persisted: true };
     } catch (err) {
+      // Anti-enumeración: una colisión de unicidad (email/DNI/matrícula/slug) no se
+      // revela. Se responde igual que un alta nueva y no se persiste un duplicado.
+      // La integridad queda garantizada por las restricciones únicas de la BD.
       if (isPrismaUniqueViolation(err)) {
-        const target = (err.meta?.target as string[] | undefined)?.join(', ');
-        throw new AppError(
-          409,
-          target ? `Conflicto de unicidad (${target})` : 'Conflicto de unicidad',
-        );
+        return { persisted: false };
       }
       throw err;
     }
@@ -519,10 +573,20 @@ export const producersService = {
   async setActivo(id: number, activo: boolean): Promise<AdminProducerRow> {
     const current = await prisma.productor.findUnique({
       where: { id },
-      select: { usuarioId: true },
+      select: { usuarioId: true, usuario: { select: { estadoRegistro: true } } },
     });
     if (!current) {
       throw new AppError(404, 'Productor no encontrado');
+    }
+
+    // Activar una cuenta no puede usarse para saltear la aprobación: sólo una
+    // solicitud APROBADA puede habilitarse. PENDIENTE/RECHAZADO se resuelven por
+    // `approveSolicitud`/`rejectSolicitud`, nunca por el toggle de activo.
+    if (activo && current.usuario.estadoRegistro !== 'APROBADO') {
+      throw new AppError(
+        409,
+        'La cuenta no está aprobada. Resolvé la solicitud de registro antes de activarla.',
+      );
     }
 
     await prisma.$transaction([
@@ -573,6 +637,110 @@ export const producersService = {
       }),
       prisma.sesionToken.deleteMany({ where: { usuarioId: current.usuarioId } }),
     ]);
+  },
+
+  /**
+   * Aprueba una solicitud PENDIENTE: estado→APROBADO, habilita la cuenta
+   * (`activo:true`) y registra la auditoría (admin + fecha). NO toca `verificado`
+   * (el distintivo profesional es independiente). La transición es compare-and-swap
+   * (`updateMany` con guard `estadoRegistro:'PENDIENTE'`): una solicitud ya resuelta
+   * o una aprobación concurrente resulta en `count === 0` → 409, nunca doble alta.
+   */
+  async approveSolicitud(productorId: number, adminId: number): Promise<AdminProducerRow> {
+    const prod = await prisma.productor.findUnique({
+      where: { id: productorId },
+      select: { usuarioId: true },
+    });
+    if (!prod) {
+      throw new AppError(404, 'Solicitud no encontrada');
+    }
+
+    const result = await prisma.usuario.updateMany({
+      where: { id: prod.usuarioId, estadoRegistro: 'PENDIENTE' },
+      data: {
+        estadoRegistro: 'APROBADO',
+        activo: true,
+        revisadoPorId: adminId,
+        revisadoEn: new Date(),
+        motivoRechazo: null,
+      },
+    });
+    if (result.count !== 1) {
+      throw new AppError(409, 'La solicitud ya fue resuelta');
+    }
+
+    const row = await prisma.productor.findUnique({
+      where: { id: productorId },
+      include: adminProducerInclude,
+    });
+    if (!row) {
+      throw new AppError(404, 'Solicitud no encontrada');
+    }
+    return row;
+  },
+
+  /**
+   * Rechaza una solicitud PENDIENTE: estado→RECHAZADO, deja la cuenta inhabilitada
+   * (`activo:false`) y registra motivo + admin + fecha. Mismo compare-and-swap que
+   * la aprobación para evitar doble resolución / carreras. El rechazo nunca se
+   * revierte con una edición ordinaria.
+   */
+  async rejectSolicitud(
+    productorId: number,
+    adminId: number,
+    motivo: string,
+  ): Promise<AdminProducerRow> {
+    const prod = await prisma.productor.findUnique({
+      where: { id: productorId },
+      select: { usuarioId: true },
+    });
+    if (!prod) {
+      throw new AppError(404, 'Solicitud no encontrada');
+    }
+
+    const result = await prisma.usuario.updateMany({
+      where: { id: prod.usuarioId, estadoRegistro: 'PENDIENTE' },
+      data: {
+        estadoRegistro: 'RECHAZADO',
+        activo: false,
+        motivoRechazo: motivo.trim(),
+        revisadoPorId: adminId,
+        revisadoEn: new Date(),
+      },
+    });
+    if (result.count !== 1) {
+      throw new AppError(409, 'La solicitud ya fue resuelta');
+    }
+
+    const row = await prisma.productor.findUnique({
+      where: { id: productorId },
+      include: adminProducerInclude,
+    });
+    if (!row) {
+      throw new AppError(404, 'Solicitud no encontrada');
+    }
+    return row;
+  },
+
+  /**
+   * Elimina definitivamente una solicitud RECHAZADA, liberando email/DNI/matrícula
+   * para una nueva postulación legítima. Sólo opera sobre RECHAZADO: aprobadas y
+   * pendientes no se borran por esta vía. El borrado del `Usuario` cascada al
+   * `Productor`, `SesionToken`, etc. (onDelete: Cascade en el schema).
+   */
+  async deleteSolicitudRechazada(productorId: number): Promise<void> {
+    const prod = await prisma.productor.findUnique({
+      where: { id: productorId },
+      select: { usuarioId: true, usuario: { select: { estadoRegistro: true } } },
+    });
+    if (!prod) {
+      throw new AppError(404, 'Solicitud no encontrada');
+    }
+    if (prod.usuario.estadoRegistro !== 'RECHAZADO') {
+      throw new AppError(409, 'Sólo se pueden eliminar solicitudes rechazadas');
+    }
+
+    await prisma.usuario.delete({ where: { id: prod.usuarioId } });
   },
 
   async getMe(usuarioId: number) {
@@ -696,7 +864,8 @@ export const producersService = {
   async listForMap(): Promise<MapProducerRow[]> {
     return prisma.productor.findMany({
       where: {
-        usuario: { activo: true },
+        // Público: sólo productores APROBADOS y activos (gate explícito).
+        usuario: { activo: true, estadoRegistro: 'APROBADO' },
         latitud: {
           not: null,
           gte: LATITUDE_MIN,

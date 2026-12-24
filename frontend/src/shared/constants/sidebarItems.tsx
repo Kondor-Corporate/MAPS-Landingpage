@@ -160,7 +160,7 @@ const NewsIcon: ComponentType<IconProps> = (props) => (
   </svg>
 );
 
-const PostulacionesIcon: ComponentType<IconProps> = (props) => (
+const SolicitudesIcon: ComponentType<IconProps> = (props) => (
   <svg
     width="20"
     height="20"
@@ -171,20 +171,16 @@ const PostulacionesIcon: ComponentType<IconProps> = (props) => (
     {...props}
   >
     <path
-      d="M2.5 11.5 4 4.25A1.75 1.75 0 0 1 5.71 2.9h8.58a1.75 1.75 0 0 1 1.71 1.35L17.5 11.5"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M2.5 11.5h4l1 2h5l1-2h4v4.25A1.75 1.75 0 0 1 15.75 17.5H4.25A1.75 1.75 0 0 1 2.5 15.75V11.5Z"
+      d="M6.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 5 16V4a1.5 1.5 0 0 1 1.5-1.5Z"
       stroke="currentColor"
       strokeWidth="1.5"
       strokeLinejoin="round"
     />
+    <path d="M8 6.5h4M8 9.5h4M8 12.5h2.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
+
+export type SidebarBadgeKey = 'solicitudesPendientes';
 
 export type SidebarItem = {
   label: string;
@@ -193,6 +189,8 @@ export type SidebarItem = {
   external?: boolean;
   /** Sin URL real: entrada no navegable (p. ej. enlace externo pendiente). */
   disabled?: boolean;
+  /** Clave de un contador dinámico (p. ej. solicitudes pendientes) para el badge. */
+  badgeKey?: SidebarBadgeKey;
 };
 
 const producerItems: SidebarItem[] = [
@@ -206,7 +204,12 @@ const adminItems: SidebarItem[] = [
   { label: 'Dashboard', to: '/admin/dashboard', icon: DashboardIcon },
   { label: 'Productores', to: '/admin/productores', icon: ProducersIcon },
   { label: 'Productores inactivos', to: '/admin/inactivos', icon: ProducersIcon },
-  { label: 'Postulaciones', to: '/admin/postulaciones', icon: PostulacionesIcon },
+  {
+    label: 'Solicitudes de registro',
+    to: '/admin/solicitudes',
+    icon: SolicitudesIcon,
+    badgeKey: 'solicitudesPendientes',
+  },
   { label: 'Noticias', to: '/admin/noticias', icon: NewsIcon },
   { label: 'Biblioteca Digital', to: '/admin/biblioteca', icon: LibraryIcon },
   { label: 'Mi Perfil', to: '/admin/mi-perfil', icon: ProfileIcon },
@@ -216,7 +219,12 @@ const superadminItems: SidebarItem[] = [
   { label: 'Dashboard', to: '/admin/dashboard', icon: DashboardIcon },
   { label: 'Productores', to: '/admin/productores', icon: ProducersIcon },
   { label: 'Productores inactivos', to: '/admin/inactivos', icon: ProducersIcon },
-  { label: 'Postulaciones', to: '/admin/postulaciones', icon: PostulacionesIcon },
+  {
+    label: 'Solicitudes de registro',
+    to: '/admin/solicitudes',
+    icon: SolicitudesIcon,
+    badgeKey: 'solicitudesPendientes',
+  },
   { label: 'Administradores', to: '/admin/admins', icon: AdminsIcon },
   { label: 'Noticias', to: '/admin/noticias', icon: NewsIcon },
   { label: 'Biblioteca Digital', to: '/admin/biblioteca', icon: LibraryIcon },

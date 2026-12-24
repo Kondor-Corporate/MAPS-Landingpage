@@ -71,7 +71,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onClose se lee vía ref para no reiniciar el setup (foco/scroll-lock) en cada re-render del padre.
+    // onClose se lee vía ref (onCloseRef) para no reiniciar el setup (foco/scroll-lock) en cada re-render del padre.
   }, [isOpen]);
 
   if (!isOpen) return null;

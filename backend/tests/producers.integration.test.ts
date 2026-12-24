@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { loadEnv } from '../src/config/env.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -12,7 +13,7 @@ vi.mock('../src/lib/geocode.js', () => ({
 const BASE = '/api/v1/producers';
 const AUTH = '/api/v1/auth';
 const TEST_CIUDAD = 'Calle 7 776, La Plata, Buenos Aires, Argentina';
-/** Password individual usada para altas de test (MAPS-016: ya no hay password global). */
+/** Password individual usada para los productores de test. */
 const TEST_PASSWORD = 'Temporal123';
 
 function uniqueEmail(prefix: string): string {
@@ -24,29 +25,52 @@ async function loginUsuarioPassword(
   usuario: string,
   password: string,
 ): Promise<string> {
-  const res = await request(app)
-    .post(`${AUTH}/login`)
-    .send({ usuario, password })
-    .expect(200);
+  const res = await request(app).post(`${AUTH}/login`).send({ usuario, password }).expect(200);
   return res.body.data.accessToken as string;
 }
 
-function createProducer(
-  app: ReturnType<typeof createApp>,
-  adminToken: string,
-  overrides: Record<string, unknown> = {},
-) {
-  return request(app)
-    .post(BASE)
-    .set('Authorization', `Bearer ${adminToken}`)
-    .send({
-      nombre: 'Nuevo',
-      apellido: 'Productor',
-      email: uniqueEmail('create'),
-      password: TEST_PASSWORD,
-      ciudad: TEST_CIUDAD,
-      ...overrides,
-    });
+/**
+ * Siembra un productor APROBADO (el alta manual por `POST /producers` fue retirada;
+ * los productores nacen ahora del autorregistro + aprobación). Crea Usuario+Productor
+ * directamente para aislar estos tests del flujo de aprobación.
+ */
+async function seedProducer(
+  overrides: {
+    email?: string;
+    nombre?: string;
+    apellido?: string;
+    activo?: boolean;
+    especialidades?: string[];
+  } = {},
+): Promise<{ id: number; email: string; usuarioId: number }> {
+  const email = (overrides.email ?? uniqueEmail('seed')).toLowerCase();
+  const passwordHash = await bcrypt.hash(TEST_PASSWORD, 10);
+  const slug = `seed-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  const usuario = await prisma.usuario.create({
+    data: {
+      usuario: email,
+      passwordHash,
+      rol: 'PRODUCTOR',
+      activo: overrides.activo ?? true,
+      estadoRegistro: 'APROBADO',
+      productor: {
+        create: {
+          slug,
+          nombre: overrides.nombre ?? 'Nuevo',
+          apellido: overrides.apellido ?? 'Productor',
+          ciudad: TEST_CIUDAD,
+          direccion: TEST_CIUDAD,
+          latitud: -34.9214,
+          longitud: -57.9545,
+          ...(overrides.especialidades
+            ? { especialidades: JSON.stringify(overrides.especialidades) }
+            : {}),
+        },
+      },
+    },
+    include: { productor: { select: { id: true } } },
+  });
+  return { id: usuario.productor!.id, email, usuarioId: usuario.id };
 }
 
 describe('producers API (integración)', () => {
@@ -56,18 +80,22 @@ describe('producers API (integración)', () => {
     loadEnv();
   });
 
+  it('POST / — el alta manual fue retirada → 404', async () => {
+    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
+    await request(app)
+      .post(BASE)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ nombre: 'X', apellido: 'Y', email: uniqueEmail('gone'), password: TEST_PASSWORD })
+      .expect(404);
+  });
+
   it('GET / — sin token → 401', async () => {
     const res = await request(app).get(BASE).expect(401);
     expect(res.body.message).toBe('Token de acceso requerido');
   });
 
   it('GET / — con PRODUCTOR → 403', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('prod-forbidden');
-    await createProducer(app, adminToken, { nombre: 'Forbidden', apellido: 'List', email }).expect(
-      201,
-    );
-
+    const { email } = await seedProducer({ nombre: 'Forbidden', apellido: 'List' });
     const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
     const res = await request(app)
@@ -94,126 +122,17 @@ describe('producers API (integración)', () => {
     expect(Array.isArray(res.body.data)).toBe(true);
   });
 
-  it('POST / — válido → 201', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('create-ok');
-    const res = await createProducer(app, adminToken, {
-      nombre: 'Nuevo',
-      apellido: 'Productor',
-      email,
-      telefono: '555-0000',
-    }).expect(201);
-
-    expect(res.body.data).toMatchObject({
-      nombre: 'Nuevo',
-      apellido: 'Productor',
-      usuario: { usuario: email.toLowerCase(), rol: 'PRODUCTOR' },
-    });
-  });
-
-  it('POST / — la respuesta no expone passwordHash', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await createProducer(app, adminToken).expect(201);
-
+  it('GET / — la respuesta no expone passwordHash', async () => {
+    await seedProducer();
+    const token = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
+    const res = await request(app).get(BASE).set('Authorization', `Bearer ${token}`).expect(200);
     expect(JSON.stringify(res.body)).not.toContain('passwordHash');
-  });
-
-  it('POST / — el productor creado puede loguearse con la password inicial', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('login-inicial');
-    await createProducer(app, adminToken, { email }).expect(201);
-
-    const res = await request(app)
-      .post(`${AUTH}/login`)
-      .send({ usuario: email, password: TEST_PASSWORD })
-      .expect(200);
-
-    expect(res.body.data.user).toMatchObject({ usuario: email.toLowerCase() });
-  });
-
-  it('POST / — sin password → 422', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await request(app)
-      .post(BASE)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Sin',
-        apellido: 'Password',
-        email: uniqueEmail('no-password'),
-        ciudad: TEST_CIUDAD,
-      })
-      .expect(422);
-
-    expect(res.body.message).toBe('Datos de entrada inválidos');
-  });
-
-  it('POST / — password débil → 422', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await createProducer(app, adminToken, {
-      email: uniqueEmail('weak-password'),
-      password: 'debil',
-    }).expect(422);
-
-    expect(res.body.message).toBe('Datos de entrada inválidos');
-  });
-
-  it('POST / — usuario no admin no puede crear productor', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('no-admin-create');
-    await createProducer(app, adminToken, { email }).expect(201);
-    const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
-
-    await request(app)
-      .post(BASE)
-      .set('Authorization', `Bearer ${producerToken}`)
-      .send({
-        nombre: 'Otro',
-        apellido: 'Productor',
-        email: uniqueEmail('blocked'),
-        password: TEST_PASSWORD,
-        ciudad: TEST_CIUDAD,
-      })
-      .expect(403);
-  });
-
-  it('POST / — email duplicado → 409', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('dup-email');
-
-    await createProducer(app, adminToken, { nombre: 'A', apellido: 'B', email }).expect(201);
-
-    const res = await createProducer(app, adminToken, { nombre: 'A', apellido: 'B', email }).expect(
-      409,
-    );
-
-    expect(res.body.message).toBe('El email ya está registrado');
-  });
-
-  it('POST / — campo no permitido (whatsapp) → 422', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await request(app)
-      .post(BASE)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'X',
-        apellido: 'Y',
-        email: uniqueEmail('strict'),
-        password: TEST_PASSWORD,
-        whatsapp: '+5491112345678',
-      })
-      .expect(422);
-
-    expect(res.body.message).toBe('Datos de entrada inválidos');
   });
 
   it('PATCH /:id — actualiza datos básicos', async () => {
     const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const createRes = await createProducer(app, adminToken, {
-      nombre: 'Antes',
-      apellido: 'Nombre',
-    }).expect(201);
+    const { id } = await seedProducer({ nombre: 'Antes', apellido: 'Nombre' });
 
-    const id = createRes.body.data.id as number;
     const patchRes = await request(app)
       .patch(`${BASE}/${id}`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -227,16 +146,20 @@ describe('producers API (integración)', () => {
     });
   });
 
+  it('PATCH /:id — campo no permitido (whatsapp inexistente en schema admin) se ignora o rechaza', async () => {
+    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
+    const { id } = await seedProducer();
+    // `whatsapp` sí es un campo admin válido; probamos uno inexistente para el schema estricto.
+    await request(app)
+      .patch(`${BASE}/${id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ campoInexistente: 'x' })
+      .expect(422);
+  });
+
   it('desactivar y reactivar no rehabilita access ni refresh anteriores', async () => {
     const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('deactivate');
-    const createRes = await createProducer(app, adminToken, {
-      nombre: 'Sesión',
-      apellido: 'Revocada',
-      email,
-    }).expect(201);
-
-    const id = createRes.body.data.id as number;
+    const { id, email } = await seedProducer({ nombre: 'Sesión', apellido: 'Revocada' });
 
     const agent = request.agent(app);
     const producerLogin = await agent
@@ -289,15 +212,9 @@ describe('producers API (integración)', () => {
       .expect(200);
   });
 
-  it('GET /?activo=false — incluye productores inactivos', async () => {
+  it('GET /?activo=false — incluye productores inactivos (aprobados)', async () => {
     const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const email = uniqueEmail('inactive-list');
-    await createProducer(app, adminToken, {
-      nombre: 'Inactivo',
-      apellido: 'Lista',
-      email,
-      activo: false,
-    }).expect(201);
+    const { email } = await seedProducer({ nombre: 'Inactivo', apellido: 'Lista', activo: false });
 
     const res = await request(app)
       .get(BASE)
@@ -311,29 +228,9 @@ describe('producers API (integración)', () => {
     expect(emails).toContain(email.toLowerCase());
   });
 
-  it('POST / — especialidad de ramo activo → 201', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await createProducer(app, adminToken, {
-      especialidades: ['Automotores'],
-    }).expect(201);
-
-    const claves = (res.body.data.especialidades as { clave: string }[]).map((item) => item.clave);
-    expect(claves).toContain('Automotores');
-  });
-
-  it('POST / — especialidad inventada → 422', async () => {
-    const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const res = await createProducer(app, adminToken, {
-      especialidades: ['Especialidad inventada release test'],
-    }).expect(422);
-
-    expect(res.body.message).toBe('Una o más especialidades no están disponibles');
-  });
-
   it('PATCH /:id — conserva especialidad histórica y rechaza una nueva inventada', async () => {
     const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-    const createRes = await createProducer(app, adminToken).expect(201);
-    const id = createRes.body.data.id as number;
+    const { id } = await seedProducer();
 
     await prisma.productor.update({
       where: { id },
@@ -359,9 +256,7 @@ describe('producers API (integración)', () => {
 
   describe('PATCH /me/password', () => {
     it('productor autenticado cambia su contraseña correctamente', async () => {
-      const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('self-change-ok');
-      await createProducer(app, adminToken, { email }).expect(201);
+      const { email } = await seedProducer();
       const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
       const res = await request(app)
@@ -382,9 +277,7 @@ describe('producers API (integración)', () => {
     });
 
     it('login con la nueva contraseña funciona; con la anterior falla', async () => {
-      const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('self-change-login');
-      await createProducer(app, adminToken, { email }).expect(201);
+      const { email } = await seedProducer();
       const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
       await request(app)
@@ -409,9 +302,7 @@ describe('producers API (integración)', () => {
     });
 
     it('contraseña actual incorrecta → 400', async () => {
-      const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('self-change-wrong-current');
-      await createProducer(app, adminToken, { email }).expect(201);
+      const { email } = await seedProducer();
       const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
       const res = await request(app)
@@ -428,9 +319,7 @@ describe('producers API (integración)', () => {
     });
 
     it('nueva contraseña y confirmación no coinciden → 422', async () => {
-      const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('self-change-mismatch');
-      await createProducer(app, adminToken, { email }).expect(201);
+      const { email } = await seedProducer();
       const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
       await request(app)
@@ -487,9 +376,7 @@ describe('producers API (integración)', () => {
   describe('PATCH /:id/password', () => {
     it('admin restablece la contraseña sin conocer la actual', async () => {
       const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('reset-ok');
-      const createRes = await createProducer(app, adminToken, { email }).expect(201);
-      const id = createRes.body.data.id as number;
+      const { id } = await seedProducer();
 
       const res = await request(app)
         .patch(`${BASE}/${id}/password`)
@@ -502,9 +389,7 @@ describe('producers API (integración)', () => {
 
     it('login con la contraseña reseteada funciona; con la anterior falla (sesión revocada)', async () => {
       const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('reset-login');
-      const createRes = await createProducer(app, adminToken, { email }).expect(201);
-      const id = createRes.body.data.id as number;
+      const { id, email } = await seedProducer();
 
       const agent = request.agent(app);
       const producerLogin = await agent
@@ -538,10 +423,7 @@ describe('producers API (integración)', () => {
     });
 
     it('usuario PRODUCTOR no puede usar el endpoint admin de reset → 403', async () => {
-      const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('reset-forbidden');
-      const createRes = await createProducer(app, adminToken, { email }).expect(201);
-      const id = createRes.body.data.id as number;
+      const { id, email } = await seedProducer();
       const producerToken = await loginUsuarioPassword(app, email, TEST_PASSWORD);
 
       await request(app)
@@ -569,9 +451,7 @@ describe('producers API (integración)', () => {
 
     it('password débil o sin coincidencia → 422', async () => {
       const adminToken = await loginUsuarioPassword(app, 'admin', 'Admin1234!');
-      const email = uniqueEmail('reset-weak');
-      const createRes = await createProducer(app, adminToken, { email }).expect(201);
-      const id = createRes.body.data.id as number;
+      const { id } = await seedProducer();
 
       await request(app)
         .patch(`${BASE}/${id}/password`)

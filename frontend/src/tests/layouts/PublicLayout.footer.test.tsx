@@ -43,6 +43,11 @@ describe('PublicLayout footer', () => {
     expect(within(footer).getByText(/Desarrollado por/)).toBeTruthy();
     expect(within(footer).getByAltText('Kondor')).toBeTruthy();
 
+    const kondorLink = within(footer).getByRole('link', { name: 'Kondor' });
+    expect(kondorLink).toHaveAttribute('href', 'https://kondorcorporate.com/');
+    expect(kondorLink).toHaveAttribute('target', '_blank');
+    expect(kondorLink).toHaveAttribute('rel', 'noopener noreferrer');
+
     expect(within(footer).queryByRole('heading', { name: 'Legal' })).toBeNull();
     expect(within(footer).queryByText(/próximamente/i)).toBeNull();
     expect(within(footer).queryByText(/términos/i)).toBeNull();
