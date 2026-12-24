@@ -32,6 +32,7 @@ function renderLogin() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/intranet/dashboard" element={<div>Intranet dashboard</div>} />
         <Route path="/admin/dashboard" element={<div>Admin dashboard</div>} />
+        <Route path="/registro" element={<div>Register page</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -294,5 +295,38 @@ describe('LoginPage', () => {
       }),
     );
     expect(await screen.findByText('Admin dashboard')).toBeInTheDocument();
+  });
+
+  // --- Autorregistro: enlace y estados de cuenta devueltos por el backend (PR #94) ---
+
+  it('ofrece un enlace hacia la página de registro', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const registerLink = screen.getByRole('link', { name: /registrate como productor/i });
+    expect(registerLink).toHaveAttribute('href', '/registro');
+
+    await user.click(registerLink);
+    expect(screen.getByText('Register page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['pendiente de aprobación', 'Tu registro está pendiente de aprobación.'],
+    ['rechazada', 'Tu solicitud de registro fue rechazada.'],
+    ['desactivada', 'Cuenta desactivada'],
+  ])('muestra el mensaje de cuenta %s y no crea sesión', async (_caso, message) => {
+    server.use(loginErrorHandler(403, { data: null, message, error: null }));
+    const user = userEvent.setup();
+    renderLogin();
+
+    await user.type(getUsuarioInput(), 'productor');
+    await user.type(getPasswordInput(), 'ClaveValida123');
+    await user.click(screen.getByRole('button', { name: /ingresar al portal/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText('Admin dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByText('Intranet dashboard')).not.toBeInTheDocument();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
   });
 });
