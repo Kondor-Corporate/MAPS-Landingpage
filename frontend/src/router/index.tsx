@@ -19,6 +19,12 @@ const RegisterPage = lazy(() =>
   })),
 );
 
+const PrivacyPolicyPage = lazy(() =>
+  import('@/modules/public-web/pages/PrivacyPolicyPage').then((module) => ({
+    default: module.PrivacyPolicyPage,
+  })),
+);
+
 const NewsListPage = lazy(() =>
   import('@/modules/public-web/pages/NewsListPage').then((module) => ({
     default: module.NewsListPage,
@@ -64,6 +70,12 @@ const ProducersPage = lazy(() =>
 const InactiveProducersPage = lazy(() =>
   import('@/modules/admin/pages/InactiveProducersPage').then((module) => ({
     default: module.InactiveProducersPage,
+  })),
+);
+
+const PostulacionesPage = lazy(() =>
+  import('@/modules/admin/pages/PostulacionesPage').then((module) => ({
+    default: module.PostulacionesPage,
   })),
 );
 
@@ -275,6 +287,14 @@ const adminBranch = {
               ),
             },
             {
+              path: 'postulaciones',
+              element: (
+                <LazyRoute>
+                  <PostulacionesPage />
+                </LazyRoute>
+              ),
+            },
+            {
               path: 'noticias',
               element: (
                 <LazyRoute>
@@ -358,6 +378,14 @@ export const appRouter = createBrowserRouter([
         element: (
           <LazyRoute>
             <NewsDetailPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'privacidad',
+        element: (
+          <LazyRoute>
+            <PrivacyPolicyPage />
           </LazyRoute>
         ),
       },

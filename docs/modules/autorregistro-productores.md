@@ -30,14 +30,15 @@ Reglas (centralizadas en `producers.service` y `auth.service`):
 | Método | Ruta | Acceso | Descripción |
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | Público (rate-limited + honeypot) | Crea solicitud PENDIENTE. No inicia sesión. |
-| GET | `/api/v1/producers/solicitudes?estado&search` | ADMIN/SUPERADMIN | Lista solicitudes por estado + búsqueda. |
+| GET | `/api/v1/producers/solicitudes?estado&search` | ADMIN/SUPERADMIN | Lista solicitudes por estado + búsqueda. Sólo cuentas creadas por autorregistro (`consentedAt` no nulo). |
 | POST | `/api/v1/producers/:id/aprobar` | ADMIN/SUPERADMIN | Aprueba y habilita. |
 | POST | `/api/v1/producers/:id/rechazar` | ADMIN/SUPERADMIN | Rechaza (motivo obligatorio). |
 | DELETE | `/api/v1/producers/:id/solicitud` | ADMIN/SUPERADMIN | Elimina una solicitud RECHAZADA (libera email/DNI/matrícula). |
 
 **Eliminados:** `POST /api/v1/producers` (alta manual) y `POST /api/v1/postulaciones`
 (alta pública de postulaciones). Se conservan la tabla `Postulacion`, sus datos y la
-gestión administrativa (`GET`/`DELETE /postulaciones`).
+gestión administrativa (`GET`/`DELETE /postulaciones`), visible en el panel como
+"Postulaciones anteriores" (`/admin/postulaciones`).
 
 ## Base de datos
 
@@ -66,7 +67,8 @@ modificar migraciones ya aplicadas; no borrar datos de producción.
 - Rate limiting Redis (IP + email normalizado) con fail-open; headers `RateLimit-*` ocultos.
 - Honeypot `website`; descarte silencioso (misma respuesta) — anti-bot sin CAPTCHA.
 - Zod estricto (`.strict()`) → anti mass-assignment: `rol/activo/verificado/estadoRegistro/...` los fija el servidor.
-- Anti-enumeración: colisión de email/DNI/matrícula responde igual que un alta nueva (sin revelar), integridad garantizada por las `@unique` de la BD (sin TOCTOU).
+- Anti-enumeración: colisión de email/DNI/matrícula responde igual que un alta nueva (sin revelar), integridad garantizada por las `@unique` de la BD (sin TOCTOU). La confirmación indica, en todos los casos, contactar al equipo si ya existía una cuenta o solicitud.
+- La política que se acepta en `/registro` se lee en `/privacidad`. Si cambia de forma sustancial, incrementar `REGISTRO_PRIVACY_VERSION`.
 - Login: `bcrypt.compare` **siempre** (hash señuelo si el usuario no existe) → sin fuga por timing; el estado de la cuenta sólo se informa tras credenciales válidas.
 - Transacción en el alta → sin Usuario/Productor huérfanos.
 - Perfil público nunca expone DNI, email, id ni motivo de rechazo.

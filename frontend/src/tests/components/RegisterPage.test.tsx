@@ -169,6 +169,9 @@ describe('RegisterPage', () => {
     expect(
       screen.getByText(/nuestro equipo revisará tus datos antes de habilitar tu acceso/i),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/si ya tenías una cuenta o una solicitud con este correo, dni o matrícula/i),
+    ).toBeInTheDocument();
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
@@ -181,6 +184,14 @@ describe('RegisterPage', () => {
       confirmPassword: VALID.password,
       consentimiento: true,
     });
+  });
+
+  it('enlaza la política de privacidad sin perder lo cargado en el formulario', () => {
+    renderRegister();
+
+    const link = screen.getByRole('link', { name: 'política de privacidad' });
+    expect(link).toHaveAttribute('href', '/privacidad');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('no inicia sesión automáticamente tras un registro exitoso', async () => {

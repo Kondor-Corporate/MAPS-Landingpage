@@ -381,6 +381,9 @@ export const producersService = {
    * buscar por nombre, apellido, DNI, email o matrícula. Devuelve el DTO admin, que
    * incluye los datos personales/profesionales necesarios para revisar (DNI, email),
    * sin exponer el hash de contraseña.
+   *
+   * `consentedAt` sólo se completa en el autorregistro: exigirlo deja afuera a los
+   * productores previos, que la migración marcó como APROBADO.
    */
   async listSolicitudes(query: {
     estado?: EstadoRegistro;
@@ -388,6 +391,7 @@ export const producersService = {
   }): Promise<AdminProducerRow[]> {
     const usuarioWhere: Prisma.UsuarioWhereInput = {
       rol: 'PRODUCTOR',
+      consentedAt: { not: null },
       ...(query.estado ? { estadoRegistro: query.estado } : {}),
     };
 

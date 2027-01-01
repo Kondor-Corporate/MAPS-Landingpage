@@ -244,6 +244,40 @@ describe('solicitudes de registro — aprobación/rechazo (integración)', () =>
     expect(byDni.body.data.some((p: { dni: string | null }) => p.dni === payload.dni)).toBe(true);
   });
 
+  it('GET /solicitudes?estado=APROBADO excluye productores previos al autorregistro', async () => {
+    const id = await registerPending(app, validPayload());
+    const token = await login(app, 'admin', 'Admin1234!');
+    await request(app).post(`${PRODUCERS}/${id}/aprobar`).set('Authorization', `Bearer ${token}`).expect(200);
+
+    const previo = validPayload();
+    const usuarioPrevio = await prisma.usuario.create({
+      data: {
+        usuario: previo.email,
+        passwordHash: 'sin-uso',
+        rol: 'PRODUCTOR',
+        estadoRegistro: 'APROBADO',
+        productor: {
+          create: {
+            slug: `reg-admin-previo-${uniq()}`,
+            nombre: previo.nombre,
+            apellido: previo.apellido,
+            dni: previo.dni,
+            matricula: previo.matricula,
+          },
+        },
+      },
+      include: { productor: { select: { id: true } } },
+    });
+
+    const res = await request(app)
+      .get(`${PRODUCERS}/solicitudes?estado=APROBADO`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const ids = res.body.data.map((p: { id: number }) => p.id);
+    expect(ids).toContain(id);
+    expect(ids).not.toContain(usuarioPrevio.productor?.id);
+  });
+
   it('GET /producers (listado admin) NO incluye solicitudes pendientes', async () => {
     const payload = validPayload();
     await registerPending(app, payload);

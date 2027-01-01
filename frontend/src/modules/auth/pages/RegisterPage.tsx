@@ -5,6 +5,7 @@ import { getApiErrorMessage } from '@/modules/admin/lib/apiError';
 import { registerProducer } from '@/modules/auth/services/registro.service';
 import type { RegisterProducerBody } from '@/modules/auth/types';
 import { AuthLayout } from '@/shared/layouts/AuthLayout';
+import { MAPS_WHATSAPP_NUMBER, getWhatsappLink } from '@/shared/lib/producerContact';
 
 type FormState = {
   nombre: string;
@@ -187,6 +188,22 @@ export function RegisterPage() {
             Tu solicitud de registro fue recibida. Nuestro equipo revisará tus datos antes de
             habilitar tu acceso a la plataforma.
           </p>
+          <p className="max-w-sm text-sm leading-6 text-maps-muted">
+            Si ya tenías una cuenta o una solicitud con este correo, DNI o matrícula,{' '}
+            {MAPS_WHATSAPP_NUMBER ? (
+              <a
+                href={getWhatsappLink(MAPS_WHATSAPP_NUMBER)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-maps-brand underline hover:text-maps-brand-hover"
+              >
+                contactate con nuestro equipo
+              </a>
+            ) : (
+              'contactate con nuestro equipo'
+            )}{' '}
+            para que podamos ayudarte.
+          </p>
           <Link
             to="/login"
             className="mt-2 inline-flex h-12 items-center justify-center rounded-lg bg-maps-brand px-6 font-semibold text-white shadow-cta transition hover:bg-maps-brand-hover focus:outline-none focus:ring-2 focus:ring-maps-brand/40"
@@ -349,7 +366,16 @@ export function RegisterPage() {
                 className="mt-0.5 h-4 w-4 shrink-0 accent-maps-brand"
               />
               <label htmlFor={fieldId('consentimiento')} className="cursor-pointer text-sm text-maps-body">
-                Acepto la política de privacidad y que mis datos sean utilizados para gestionar y
+                Acepto la{' '}
+                <Link
+                  to="/privacidad"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-maps-brand underline hover:text-maps-brand-hover"
+                >
+                  política de privacidad
+                </Link>{' '}
+                y que mis datos sean utilizados para gestionar y
                 evaluar mi solicitud de registro.
               </label>
             </div>
