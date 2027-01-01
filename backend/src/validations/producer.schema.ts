@@ -82,11 +82,6 @@ const producerCoreFields = {
   telefono: optionalTrimmedString,
 };
 
-/** Contraseña inicial definida por el admin en el alta. Requerida solo en `createProducerSchema`. */
-const producerPasswordField = {
-  password: passwordSchema,
-};
-
 const producerExtendedFields = {
   bio: optionalTrimmedString,
   ciudad: optionalTrimmedString,
@@ -104,24 +99,6 @@ const producerExtendedFields = {
   clientesActivos: optionalNonNegativeInteger,
   tituloProfesional: optionalTrimmedString,
 };
-
-function hasDireccion(fields: { ciudad?: string; direccion?: string }) {
-  return (
-    (fields.direccion !== undefined && fields.direccion.trim().length >= 5) ||
-    (fields.ciudad !== undefined && fields.ciudad.trim().length >= 5)
-  );
-}
-
-/** Alta admin: crea `Usuario` PRODUCTOR + `Productor`. Requiere password inicial (MAPS-016). */
-export const createProducerSchema = z
-  .object({
-    ...producerCoreFields,
-    ...producerPasswordField,
-    activo: z.boolean().optional(),
-    ...producerExtendedFields,
-  })
-  .strict()
-  .refine(hasDireccion, { message: 'Direccion requerida (minimo 5 caracteres)' });
 
 const producerPatchFields = z
   .object({
@@ -158,6 +135,40 @@ export const resetProducerPasswordSchema = z
 export const producerIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
+
+/** Query del listado de solicitudes de registro: filtro por estado + búsqueda. */
+export const listSolicitudesQuerySchema = z
+  .object({
+    estado: z.preprocess(
+      (val) => {
+        const s = Array.isArray(val) ? val[0] : val;
+        if (typeof s !== 'string' || s.trim() === '') return undefined;
+        return s.trim().toUpperCase();
+      },
+      z.enum(['PENDIENTE', 'APROBADO', 'RECHAZADO']).optional(),
+    ),
+    search: z.preprocess(
+      (val) => {
+        const s = Array.isArray(val) ? val[0] : val;
+        if (typeof s !== 'string') return undefined;
+        const t = s.trim();
+        return t === '' ? undefined : t.slice(0, 120);
+      },
+      z.string().optional(),
+    ),
+  })
+  .strict();
+
+/** Rechazo de una solicitud: motivo obligatorio (auditoría). No se expone públicamente. */
+export const rejectSolicitudSchema = z
+  .object({
+    motivo: z
+      .string()
+      .trim()
+      .min(3, { message: 'Indicá un motivo de rechazo (mínimo 3 caracteres)' })
+      .max(500, { message: 'Máximo 500 caracteres' }),
+  })
+  .strict();
 
 /** Query opcional para listar productores por cuenta activa/inactiva. */
 export const listProducersQuerySchema = z

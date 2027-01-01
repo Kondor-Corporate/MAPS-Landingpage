@@ -5,7 +5,6 @@ import {
   producerFormToApiPayload,
 } from '@/modules/admin/lib/mapAdminProducer';
 import {
-  createProducer,
   deleteProducerCertificacion,
   listProducers,
   resetProducerPassword,
@@ -42,19 +41,6 @@ export function useAdminProducers(scope: Scope) {
   useEffect(() => {
     void refetch();
   }, [refetch]);
-
-  const create = useCallback(
-    async (input: ProducerFormSubmit) => {
-      setError(null);
-      const row = await createProducer({
-        ...producerFormToApiPayload(input),
-        activo: input.activo ?? true,
-      } as Parameters<typeof createProducer>[0]);
-      await refetch();
-      return mapAdminProducerToProducer(row);
-    },
-    [refetch],
-  );
 
   const update = useCallback(
     async (id: string, input: ProducerFormSubmit) => {
@@ -117,7 +103,6 @@ export function useAdminProducers(scope: Scope) {
     loading,
     error,
     refetch,
-    create,
     update,
     uploadCertificacion,
     deleteCertificacion,

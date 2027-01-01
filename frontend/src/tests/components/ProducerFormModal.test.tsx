@@ -88,73 +88,22 @@ function renderModal(props: Partial<React.ComponentProps<typeof ProducerFormModa
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   const onClose = vi.fn();
   render(
-    <ProducerFormModal isOpen onClose={onClose} mode="create" onSubmit={onSubmit} {...props} />,
+    <ProducerFormModal isOpen onClose={onClose} producer={BASE_PRODUCER} onSubmit={onSubmit} {...props} />,
   );
   return { onSubmit, onClose };
 }
 
-async function fillRequiredFields(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText(/^nombre/i), 'Nuevo');
-  await user.type(screen.getByLabelText(/^apellido/i), 'Productor');
-  await user.type(screen.getByLabelText(/^email/i), 'nuevo@example.com');
-  await user.click(screen.getByRole('button', { name: /simular ubicación confirmada/i }));
-}
+describe('ProducerFormModal (edición)', () => {
+  it('no renderiza campos de contraseña (el alta manual fue retirada)', () => {
+    renderModal();
 
-describe('ProducerFormModal', () => {
-  it('modo create: renderiza campos de contraseña inicial y confirmación', () => {
-    renderModal({ mode: 'create' });
-
-    expect(screen.getByLabelText(/contraseña inicial/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/confirmar contraseña/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/contraseña/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/editar productor/i)).toBeInTheDocument();
   });
 
-  it('modo edit: NO renderiza campos de contraseña', () => {
-    renderModal({ mode: 'edit', producer: BASE_PRODUCER });
-
-    expect(screen.queryByLabelText(/contraseña inicial/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/confirmar contraseña/i)).not.toBeInTheDocument();
-  });
-
-  it('modo create: confirmación distinta a la contraseña muestra error y no llama onSubmit', async () => {
+  it('el payload no incluye password', async () => {
     const user = userEvent.setup();
-    const { onSubmit } = renderModal({ mode: 'create' });
-
-    await fillRequiredFields(user);
-    await user.type(screen.getByLabelText(/contraseña inicial/i), 'Temporal123');
-    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'Distinta456');
-    await user.click(screen.getByRole('button', { name: /crear productor/i }));
-
-    expect(screen.getByText(/no coinciden/i)).toBeInTheDocument();
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('modo create: contraseña débil (sin mayúscula/número) muestra error y no llama onSubmit', async () => {
-    const user = userEvent.setup();
-    const { onSubmit } = renderModal({ mode: 'create' });
-
-    await fillRequiredFields(user);
-    await user.type(screen.getByLabelText(/contraseña inicial/i), 'debil');
-    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'debil');
-    await user.click(screen.getByRole('button', { name: /crear productor/i }));
-
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('modo create: submit válido llama onSubmit con password incluido', async () => {
-    const user = userEvent.setup();
-    const { onSubmit } = renderModal({ mode: 'create' });
-
-    await fillRequiredFields(user);
-    await user.type(screen.getByLabelText(/contraseña inicial/i), 'Temporal123');
-    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'Temporal123');
-    await user.click(screen.getByRole('button', { name: /crear productor/i }));
-
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ password: 'Temporal123' }));
-  });
-
-  it('modo update: payload no incluye password', async () => {
-    const user = userEvent.setup();
-    const { onSubmit } = renderModal({ mode: 'edit', producer: BASE_PRODUCER });
+    const { onSubmit } = renderModal();
 
     await user.click(screen.getByRole('button', { name: /guardar cambios/i }));
 
@@ -163,9 +112,8 @@ describe('ProducerFormModal', () => {
     );
   });
 
-  it('flujo admin: inicializa el picker con dirección y coordenadas guardadas', () => {
+  it('inicializa el picker con dirección y coordenadas guardadas', () => {
     renderModal({
-      mode: 'edit',
       producer: {
         ...BASE_PRODUCER,
         direccion: 'Calle 12 345, La Plata',
@@ -174,16 +122,14 @@ describe('ProducerFormModal', () => {
       },
     });
 
-    expect(screen.getByTestId('picker-address')).toHaveTextContent(
-      'Calle 12 345, La Plata',
-    );
+    expect(screen.getByTestId('picker-address')).toHaveTextContent('Calle 12 345, La Plata');
     expect(screen.getByTestId('picker-latitude')).toHaveTextContent('-34.9123');
     expect(screen.getByTestId('picker-longitude')).toHaveTextContent('-57.9456');
   });
 
-  it('flujo admin: el payload incluye ambas coordenadas manuales', async () => {
+  it('el payload incluye ambas coordenadas manuales', async () => {
     const user = userEvent.setup();
-    const { onSubmit } = renderModal({ mode: 'edit', producer: BASE_PRODUCER });
+    const { onSubmit } = renderModal();
 
     await user.click(screen.getByRole('button', { name: /simular ubicación confirmada/i }));
     await user.click(screen.getByRole('button', { name: /guardar cambios/i }));
@@ -197,7 +143,7 @@ describe('ProducerFormModal', () => {
     );
   });
 
-  it('flujo admin: al reabrir usa las coordenadas guardadas más recientes', () => {
+  it('al reabrir usa las coordenadas guardadas más recientes', () => {
     const initialProducer = {
       ...BASE_PRODUCER,
       direccion: 'Calle 12 345, La Plata',
@@ -205,29 +151,16 @@ describe('ProducerFormModal', () => {
       longitud: -57.9456,
     };
     const { rerender } = render(
-      <ProducerFormModal
-        isOpen
-        onClose={vi.fn()}
-        mode="edit"
-        producer={initialProducer}
-        onSubmit={vi.fn()}
-      />,
+      <ProducerFormModal isOpen onClose={vi.fn()} producer={initialProducer} onSubmit={vi.fn()} />,
     );
 
     rerender(
-      <ProducerFormModal
-        isOpen={false}
-        onClose={vi.fn()}
-        mode="edit"
-        producer={initialProducer}
-        onSubmit={vi.fn()}
-      />,
+      <ProducerFormModal isOpen={false} onClose={vi.fn()} producer={initialProducer} onSubmit={vi.fn()} />,
     );
     rerender(
       <ProducerFormModal
         isOpen
         onClose={vi.fn()}
-        mode="edit"
         producer={{
           ...initialProducer,
           direccion: 'Calle 50 1000, La Plata',
@@ -238,67 +171,8 @@ describe('ProducerFormModal', () => {
       />,
     );
 
-    expect(screen.getByTestId('picker-address')).toHaveTextContent(
-      'Calle 50 1000, La Plata',
-    );
+    expect(screen.getByTestId('picker-address')).toHaveTextContent('Calle 50 1000, La Plata');
     expect(screen.getByTestId('picker-latitude')).toHaveTextContent('-35.1234');
     expect(screen.getByTestId('picker-longitude')).toHaveTextContent('-58.5678');
-  });
-
-  it('modo create: valida la contraseña en tiempo real, antes de tocar submit', async () => {
-    const user = userEvent.setup();
-    renderModal({ mode: 'create' });
-
-    const passwordInput = screen.getByLabelText(/contraseña inicial/i);
-    await user.type(passwordInput, 'debilpass');
-
-    expect(screen.getByText(/al menos una mayúscula/i)).toBeInTheDocument();
-
-    await user.type(passwordInput, '1234A');
-    expect(screen.queryByText(/al menos una mayúscula/i)).not.toBeInTheDocument();
-  });
-
-  it('modo create: la confirmación se valida en tiempo real al escribir', async () => {
-    const user = userEvent.setup();
-    renderModal({ mode: 'create' });
-
-    await user.type(screen.getByLabelText(/contraseña inicial/i), 'Temporal123');
-    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'Distinta456');
-
-    expect(screen.getByText(/no coinciden/i)).toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText(/confirmar contraseña/i));
-    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'Temporal123');
-
-    expect(screen.queryByText(/no coinciden/i)).not.toBeInTheDocument();
-  });
-
-  it('modo create: el ícono de mostrar/ocultar cambia el type del input', async () => {
-    const user = userEvent.setup();
-    renderModal({ mode: 'create' });
-
-    const passwordInput = screen.getByLabelText(/contraseña inicial/i);
-    expect(passwordInput).toHaveAttribute('type', 'password');
-
-    await user.click(screen.getAllByRole('button', { name: /mostrar contraseña/i })[0]);
-    expect(passwordInput).toHaveAttribute('type', 'text');
-
-    await user.click(screen.getAllByRole('button', { name: /ocultar contraseña/i })[0]);
-    expect(passwordInput).toHaveAttribute('type', 'password');
-  });
-
-  it('cierra y reabre en modo create: los campos de contraseña quedan vacíos', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(
-      <ProducerFormModal isOpen onClose={vi.fn()} mode="create" onSubmit={vi.fn()} />,
-    );
-
-    await user.type(screen.getByLabelText(/contraseña inicial/i), 'Temporal123');
-    expect(screen.getByLabelText(/contraseña inicial/i)).toHaveValue('Temporal123');
-
-    rerender(<ProducerFormModal isOpen={false} onClose={vi.fn()} mode="create" onSubmit={vi.fn()} />);
-    rerender(<ProducerFormModal isOpen onClose={vi.fn()} mode="create" onSubmit={vi.fn()} />);
-
-    expect(screen.getByLabelText(/contraseña inicial/i)).toHaveValue('');
   });
 });

@@ -1,4 +1,4 @@
-import { Filter, Plus } from 'lucide-react';
+import { Filter } from 'lucide-react';
 import { SearchPillInput } from '@/modules/admin/components/SearchPillInput';
 
 type Props = {
@@ -6,10 +6,7 @@ type Props = {
   search: string;
   onSearchChange: (value: string) => void;
   onFilterClick: () => void;
-  onNewClick: () => void;
   filterBadge?: number;
-  newButtonLabel?: string;
-  newButtonHint?: string;
 };
 
 export function ProducersToolbar({
@@ -17,10 +14,7 @@ export function ProducersToolbar({
   search,
   onSearchChange,
   onFilterClick,
-  onNewClick,
   filterBadge,
-  newButtonLabel = 'Nuevo Productor',
-  newButtonHint,
 }: Props) {
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -48,15 +42,6 @@ export function ProducersToolbar({
               {filterBadge}
             </span>
           ) : null}
-        </button>
-        <button
-          type="button"
-          onClick={onNewClick}
-          title={newButtonHint}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-maps-brand px-3.5 py-2 text-sm font-semibold text-white shadow-cta transition hover:bg-maps-brand-hover"
-        >
-          <Plus size={16} strokeWidth={2} />
-          {newButtonLabel}
         </button>
       </div>
     </div>

@@ -14,6 +14,10 @@ function makeUsuario(overrides: Partial<AdminProducerUsuario> = {}): AdminProduc
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-03-01T00:00:00.000Z',
     lastLoginAt: '2026-04-01T00:00:00.000Z',
+    estadoRegistro: 'APROBADO',
+    revisadoEn: null,
+    revisadoPorId: null,
+    motivoRechazo: null,
     ...overrides,
   };
 }

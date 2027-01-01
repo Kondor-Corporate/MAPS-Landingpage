@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app.js';
 import { loadEnv } from '../src/config/env.js';
-import { geocodeAddress } from '../src/lib/geocode.js';
 import { prisma } from '../src/lib/prisma.js';
 import { producersService } from '../src/services/producers.service.js';
 
@@ -17,7 +17,6 @@ vi.mock('../src/lib/geocode.js', () => ({
 const BASE = '/api/v1';
 const AUTH = `${BASE}/auth`;
 const PRODUCERS = `${BASE}/producers`;
-const TEST_PASSWORD = 'Temporal123';
 
 async function loginAdmin(agent: ReturnType<typeof request.agent>) {
   const res = await agent
@@ -25,6 +24,48 @@ async function loginAdmin(agent: ReturnType<typeof request.agent>) {
     .send({ usuario: 'admin', password: 'Admin1234!' })
     .expect(200);
   return res.body.data.accessToken as string;
+}
+
+/**
+ * Siembra un productor APROBADO + activo vía Prisma (el alta manual por
+ * `POST /producers` fue retirada). Permite fijar dirección y coordenadas iniciales
+ * para los tests de mapa/coordenadas.
+ */
+async function seedProducer(
+  overrides: {
+    nombre?: string;
+    apellido?: string;
+    direccion?: string;
+    latitud?: number | null;
+    longitud?: number | null;
+  } = {},
+): Promise<{ id: number; slug: string }> {
+  const passwordHash = await bcrypt.hash('Temporal123', 10);
+  const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const slug = `map-${unique}`;
+  const direccion = overrides.direccion ?? 'Calle 7 776, La Plata, Buenos Aires, Argentina';
+  const usuario = await prisma.usuario.create({
+    data: {
+      usuario: `map-${unique}@example.com`,
+      passwordHash,
+      rol: 'PRODUCTOR',
+      activo: true,
+      estadoRegistro: 'APROBADO',
+      productor: {
+        create: {
+          slug,
+          nombre: overrides.nombre ?? 'Test',
+          apellido: overrides.apellido ?? 'Mapa',
+          ciudad: direccion,
+          direccion,
+          latitud: overrides.latitud === undefined ? -34.9214 : overrides.latitud,
+          longitud: overrides.longitud === undefined ? -57.9545 : overrides.longitud,
+        },
+      },
+    },
+    include: { productor: { select: { id: true, slug: true } } },
+  });
+  return { id: usuario.productor!.id, slug: usuario.productor!.slug };
 }
 
 describe('producers map API', () => {
@@ -54,101 +95,25 @@ describe('producers map API', () => {
     expect(carlos).not.toHaveProperty('dni');
   });
 
-  it('POST /producers — geocodifica dirección al crear', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = Date.now();
-
-    const res = await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Test',
-        apellido: 'Mapa',
-        email: `test-mapa-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        ciudad: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-      })
-      .expect(201);
-
-    expect(res.body.data).toMatchObject({
-      latitud: -34.9214,
-      longitud: -57.9545,
-      ciudad: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-      direccion: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-    });
+  it('un productor aprobado con coordenadas aparece en el mapa sin datos sensibles', async () => {
+    const { slug } = await seedProducer();
 
     const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
-    const created = mapRes.body.data.producers.find(
-      (p: { slug: string }) => p.slug === res.body.data.slug,
-    );
+    const created = mapRes.body.data.producers.find((p: { slug: string }) => p.slug === slug);
     expect(created).toBeTruthy();
+    expect(created).toMatchObject({ latitud: -34.9214, longitud: -57.9545 });
     expect(created).not.toHaveProperty('email');
     expect(created).not.toHaveProperty('id');
     expect(created).not.toHaveProperty('dni');
   });
 
-  it('POST /producers — coordenadas manuales tienen prioridad sobre geocoder', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const geocodeMock = vi.mocked(geocodeAddress);
-    geocodeMock.mockClear();
-
-    const res = await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Manual',
-        apellido: 'Mapa',
-        email: `manual-mapa-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        direccion: 'Diagonal 75 172, La Plata, Buenos Aires, Argentina',
-        latitud: -34.91234,
-        longitud: -57.98765,
-      })
-      .expect(201);
-
-    expect(geocodeMock).not.toHaveBeenCalled();
-    expect(res.body.data).toMatchObject({
-      direccion: 'Diagonal 75 172, La Plata, Buenos Aires, Argentina',
-      ciudad: 'Diagonal 75 172, La Plata, Buenos Aires, Argentina',
-      latitud: -34.91234,
-      longitud: -57.98765,
-    });
-
-    const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
-    const created = mapRes.body.data.producers.find(
-      (p: { slug: string }) => p.slug === res.body.data.slug,
-    );
-    expect(created).toMatchObject({
-      direccion: 'Diagonal 75 172, La Plata, Buenos Aires, Argentina',
-      latitud: -34.91234,
-      longitud: -57.98765,
-    });
-  });
-
   it('PATCH /producers/:id — reemplaza dirección y coordenadas anteriores', async () => {
     const agent = request.agent(app);
     const adminToken = await loginAdmin(agent);
-    const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-    const created = await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Update',
-        apellido: 'Mapa',
-        email: `update-mapa-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        direccion: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-        latitud: -34.9214,
-        longitud: -57.9545,
-      })
-      .expect(201);
+    const { id } = await seedProducer();
 
     const updated = await agent
-      .patch(`${PRODUCERS}/${created.body.data.id}`)
+      .patch(`${PRODUCERS}/${id}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         direccion: 'Av. 13 900, La Plata, Buenos Aires, Argentina',
@@ -164,41 +129,6 @@ describe('producers map API', () => {
       longitud: -57.96002,
     });
   });
-
-  it('POST /producers — dirección inválida → 400', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = Date.now();
-
-    await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Fail',
-        apellido: 'Geocode',
-        email: `fail-geocode-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        ciudad: 'INVALID_ADDRESS_XYZ',
-      })
-      .expect(400);
-  });
-
-  it('POST /producers — sin dirección → 422', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = Date.now();
-
-    await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Sin',
-        apellido: 'Direccion',
-        email: `sin-dir-${unique}@example.com`,
-        password: TEST_PASSWORD,
-      })
-      .expect(422);
-  });
 });
 
 describe('D3B — coordinate integrity (Fase 3A)', () => {
@@ -209,25 +139,8 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
   });
 
   it('producersService.update — rechaza coords fuera de rango (bypass Zod)', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const { id } = await seedProducer();
 
-    const created = await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Bypass',
-        apellido: 'Schema',
-        email: `bypass-schema-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        direccion: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-        latitud: -34.9214,
-        longitud: -57.9545,
-      })
-      .expect(201);
-
-    const id = created.body.data.id as number;
     const before = await prisma.productor.findUnique({
       where: { id },
       select: { latitud: true, longitud: true },
@@ -247,37 +160,11 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
     expect(after).toEqual(before);
   });
 
-  it('POST /producers — acepta coordenadas (0,0) y aparece en el mapa', async () => {
-    const agent = request.agent(app);
-    const adminToken = await loginAdmin(agent);
-    const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const geocodeMock = vi.mocked(geocodeAddress);
-    geocodeMock.mockClear();
-
-    const res = await agent
-      .post(`${PRODUCERS}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        nombre: 'Zero',
-        apellido: 'Coords',
-        email: `zero-coords-${unique}@example.com`,
-        password: TEST_PASSWORD,
-        direccion: 'Calle cualquiera 123, La Plata, Argentina',
-        latitud: 0,
-        longitud: 0,
-      })
-      .expect(201);
-
-    expect(geocodeMock).not.toHaveBeenCalled();
-    expect(res.body.data).toMatchObject({
-      latitud: 0,
-      longitud: 0,
-    });
+  it('un productor con coordenadas (0,0) aparece en el mapa', async () => {
+    const { slug } = await seedProducer({ latitud: 0, longitud: 0 });
 
     const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
-    const onMap = mapRes.body.data.producers.find(
-      (p: { slug: string }) => p.slug === res.body.data.slug,
-    );
+    const onMap = mapRes.body.data.producers.find((p: { slug: string }) => p.slug === slug);
     expect(onMap).toBeTruthy();
     expect(onMap).toMatchObject({ latitud: 0, longitud: 0 });
   });
@@ -287,26 +174,9 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
     let producerSlug: string;
 
     beforeAll(async () => {
-      const agent = request.agent(app);
-      const adminToken = await loginAdmin(agent);
-      const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-      const created = await agent
-        .post(`${PRODUCERS}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          nombre: 'Legacy',
-          apellido: 'Coords',
-          email: `legacy-coords-${unique}@example.com`,
-          password: TEST_PASSWORD,
-          direccion: 'Calle 7 776, La Plata, Buenos Aires, Argentina',
-          latitud: -34.9214,
-          longitud: -57.9545,
-        })
-        .expect(201);
-
-      producerId = created.body.data.id as number;
-      producerSlug = created.body.data.slug as string;
+      const seeded = await seedProducer({ nombre: 'Legacy', apellido: 'Coords' });
+      producerId = seeded.id;
+      producerSlug = seeded.slug;
     });
 
     async function fetchAdminCoords(agent: ReturnType<typeof request.agent>, adminToken: string) {
@@ -321,9 +191,7 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
     }
 
     async function fetchPublicCoords() {
-      const res = await request(app)
-        .get(`${PRODUCERS}/by-slug/${producerSlug}`)
-        .expect(200);
+      const res = await request(app).get(`${PRODUCERS}/by-slug/${producerSlug}`).expect(200);
       return {
         latitud: res.body.data.profile.latitud as number | null,
         longitud: res.body.data.profile.longitud as number | null,
@@ -339,14 +207,8 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
       const agent = request.agent(app);
       const adminToken = await loginAdmin(agent);
 
-      expect(await fetchAdminCoords(agent, adminToken)).toEqual({
-        latitud: null,
-        longitud: null,
-      });
-      expect(await fetchPublicCoords()).toEqual({
-        latitud: null,
-        longitud: null,
-      });
+      expect(await fetchAdminCoords(agent, adminToken)).toEqual({ latitud: null, longitud: null });
+      expect(await fetchPublicCoords()).toEqual({ latitud: null, longitud: null });
 
       const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
       const onMap = mapRes.body.data.producers.find(
@@ -364,10 +226,8 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
       const agent = request.agent(app);
       const adminToken = await loginAdmin(agent);
 
-      const adminCoords = await fetchAdminCoords(agent, adminToken);
-      const publicCoords = await fetchPublicCoords();
-      expect(adminCoords).toEqual({ latitud: null, longitud: null });
-      expect(publicCoords).toEqual({ latitud: null, longitud: null });
+      expect(await fetchAdminCoords(agent, adminToken)).toEqual({ latitud: null, longitud: null });
+      expect(await fetchPublicCoords()).toEqual({ latitud: null, longitud: null });
 
       const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
       const onMap = mapRes.body.data.producers.find(
@@ -385,14 +245,8 @@ describe('D3B — coordinate integrity (Fase 3A)', () => {
       const agent = request.agent(app);
       const adminToken = await loginAdmin(agent);
 
-      expect(await fetchAdminCoords(agent, adminToken)).toEqual({
-        latitud: 90,
-        longitud: 180,
-      });
-      expect(await fetchPublicCoords()).toEqual({
-        latitud: 90,
-        longitud: 180,
-      });
+      expect(await fetchAdminCoords(agent, adminToken)).toEqual({ latitud: 90, longitud: 180 });
+      expect(await fetchPublicCoords()).toEqual({ latitud: 90, longitud: 180 });
 
       const mapRes = await request(app).get(`${PRODUCERS}/map`).expect(200);
       const onMap = mapRes.body.data.producers.find(

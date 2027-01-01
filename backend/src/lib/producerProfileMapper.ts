@@ -15,7 +15,17 @@ export type ProductorWithRelations = Productor & {
 export type AdminProducerRow = Productor & {
   usuario: Pick<
     Usuario,
-    'id' | 'usuario' | 'activo' | 'rol' | 'createdAt' | 'updatedAt' | 'lastLoginAt'
+    | 'id'
+    | 'usuario'
+    | 'activo'
+    | 'rol'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'lastLoginAt'
+    | 'estadoRegistro'
+    | 'revisadoEn'
+    | 'revisadoPorId'
+    | 'motivoRechazo'
   >;
   redesSociales: RedSocial[];
   certificaciones: Certificacion[];

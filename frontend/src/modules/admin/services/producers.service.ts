@@ -3,7 +3,6 @@ import { api } from '@/lib/axios';
 import type {
   AdminProducer,
   AdminProducerCertificacion,
-  CreateProducerPayload,
   ListProducersFilters,
   ResetProducerPasswordPayload,
   SetProducerActivePayload,
@@ -26,11 +25,6 @@ export async function listProducers(filters?: ListProducersFilters): Promise<Adm
 
 export async function getProducerById(id: number): Promise<AdminProducer> {
   const res = await api.get<ApiSuccess<AdminProducer>>(`/producers/${id}`);
-  return unwrap(res);
-}
-
-export async function createProducer(payload: CreateProducerPayload): Promise<AdminProducer> {
-  const res = await api.post<ApiSuccess<AdminProducer>>('/producers', payload);
   return unwrap(res);
 }
 

@@ -53,10 +53,12 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
 
     const user = await prisma.usuario.findUnique({
       where: { id: userId },
-      select: { activo: true, rol: true, tokenVersion: true },
+      select: { activo: true, rol: true, tokenVersion: true, estadoRegistro: true },
     });
-    if (!user?.activo) {
-      next(new AppError(401, 'Sesión inválida o cuenta desactivada'));
+    if (!user?.activo || user.estadoRegistro !== 'APROBADO') {
+      // Defensa en profundidad: una cuenta no aprobada (o desactivada) no puede
+      // usar recursos protegidos aunque presente un token válido ya emitido.
+      next(new AppError(401, 'Sesión inválida o cuenta no habilitada'));
       return;
     }
     if (user.rol !== payload.role) {
